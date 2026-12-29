@@ -1,0 +1,85 @@
+// use prisma-8
+
+capabilities {
+  +postgres15
+  +postgresDriver
+}
+
+namespace unbound {
+  role app_user {}
+}
+
+namespace public {
+  model Tenant {
+    id      Uuid     @id @onCreate(uuid())
+    name    String
+    members Member[]
+    tickets Ticket[]
+    @@map("tenant")
+    @@rls
+  }
+
+  policy_all tenant_isolation {
+    target    = Tenant
+    roles     = [app_user]
+    using     = sql`id = nullif(current_setting('app.tenant_id', true), '')::uuid`
+    withCheck = sql`id = nullif(current_setting('app.tenant_id', true), '')::uuid`
+  }
+
+  model Member {
+    id       Uuid   @id @onCreate(uuid())
+    tenantId Uuid   @map("tenant_id")
+    name     String
+    tenant   Tenant @relation(fields: [tenantId], references: [id])
+    @@index([tenantId])
+    @@map("member")
+    @@rls
+  }
+
+  policy_all member_isolation {
+    target    = Member
+    roles     = [app_user]
+    using     = sql`tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid`
+    withCheck = sql`tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid`
+  }
+
+  model Ticket {
+    id        Uuid     @id @onCreate(uuid())
+    tenantId  Uuid     @map("tenant_id")
+    customer  String
+    subject   String
+    createdAt DateTime @default(now()) @map("created_at")
+    tenant    Tenant   @relation(fields: [tenantId], references: [id])
+    replies   Reply[]
+    @@unique([tenantId, id])
+    @@index([tenantId, createdAt])
+    @@map("ticket")
+    @@rls
+  }
+
+  policy_all ticket_isolation {
+    target    = Ticket
+    roles     = [app_user]
+    using     = sql`tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid`
+    withCheck = sql`tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid`
+  }
+
+  model Reply {
+    id        Uuid     @id @onCreate(uuid())
+    tenantId  Uuid     @map("tenant_id")
+    ticketId  Uuid     @map("ticket_id")
+    body      String
+    createdAt DateTime @default(now()) @map("created_at")
+    ticket    Ticket   @relation(fields: [tenantId, ticketId], references: [tenantId, id])
+    @@index([tenantId, ticketId])
+    @@map("reply")
+    @@rls
+  }
+
+  policy_all reply_isolation {
+    target    = Reply
+    roles     = [app_user]
+    using     = sql`tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid`
+    withCheck = sql`tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid`
+  }
+}
